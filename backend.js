@@ -194,6 +194,34 @@
     });
   }
 
+  /* ---------- 代替 sample：交给 AI 接单程序（本机 Mac 或云端），没人接就退回复制粘贴 ---------- */
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  async function queueAI(prompt, opts) {
+    const id = "g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    await write([{ op: "set", collection: "aijobs", doc_id: id, data: {
+      prompt, status: "queued", createdAt: new Date().toISOString(), want: (opts && opts.model) || "" } }]);
+    if (!aiKey) { try { sb.functions.invoke("coop-ai", { body: { id } }).catch(() => {}); } catch (e) {} }   // 云端接单（配置好令牌后生效）
+    log("info", "已交给 AI 接单：" + id);
+    const t0 = Date.now();
+    for (;;) {
+      if (opts && opts.signal && opts.signal.aborted) throw { code: "aborted" };
+      await sleep(3000);
+      let d = {};
+      try {
+        if (aiKey) { const r = await sb.rpc("coop_ai_read", { p_key: aiKey, p_collection: "aijobs", p_doc_id: id }); if (r.error) throw r.error; d = (r.data[0] || {}).data || {}; }
+        else { const r = await sb.from("coop_docs").select("data").eq("collection", "aijobs").eq("doc_id", id).maybeSingle(); if (r.error) throw r.error; d = (r.data && r.data.data) || {}; }
+      } catch (e) { log("error", "查进度失败：" + (e.message || e)); continue; }
+      if (d.status === "done") { log("info", "生成完成：" + (d.model_used || "")); return { text: d.text, modelApplied: d.model_used === "claude-opus-5-5" ? "claude-opus-5-5" : (d.model_used || ""), modelTierApplied: "complex" }; }
+      if (d.status === "failed") throw { code: "ai_failed", message: d.error || "" };
+      if (d.status === "queued" && Date.now() - t0 > 45000) {        // 45 秒没人接：Mac 没开或程序没跑
+        try { await write([{ op: "update", collection: "aijobs", doc_id: id, data: { status: "abandoned" } }]); } catch (e) {}
+        log("error", "45 秒没有 AI 接单，改成复制粘贴");
+        return manualAI(prompt, opts);
+      }
+      if (Date.now() - t0 > 10 * 60 * 1000) throw { code: "timeout" };
+    }
+  }
+
   /* ---------- 代替 downloads ---------- */
   const downloads = {
     async save({ filename, data }) {
@@ -272,7 +300,7 @@
   window.claude = {
     use: async (name) => {
       if (name === "db") { await ready; return db; }
-      if (name === "sample") return manualAI;
+      if (name === "sample") return queueAI;
       if (name === "downloads") return downloads;
       throw { code: "unsupported" };
     }

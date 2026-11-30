@@ -11,7 +11,7 @@
   python3 coopdb.py set meta profile @profile.json --who claude
   python3 coopdb.py delete requests abc123 --who claude --if-version 2
   python3 coopdb.py batch writes.json --who claude    # [{op,collection,doc_id,data,if_version}]，最多 200 条，全成或全不成
-  python3 coopdb.py export ./backup                   # 每个集合存成 <dir>/<collection>/<doc_id>.json
+  python3 coopdb.py export ./backup [jobs ...] [--raw] # 存成 <dir>/<collection>/<doc_id>.json；--raw 只存 data（和旧 artifact 导出格式一样）
 """
 import json, os, sys, urllib.request, urllib.error, pathlib
 
@@ -82,11 +82,12 @@ def main(a):
             writes = [w]
         out = rpc("coop_ai_write", {"p_key": key(), "p_writes": writes, "p_who": who})
     elif cmd == "export":
-        d = pathlib.Path(a[1]); n = 0
-        for c in COLLECTIONS:
+        d = pathlib.Path(a[1]); n = 0; raw = "--raw" in a
+        cols = [x for x in a[2:] if not x.startswith("--")] or COLLECTIONS
+        for c in cols:
             for doc in rpc("coop_ai_read", {"p_key": key(), "p_collection": c}):
                 p = d / c / (doc["doc_id"] + ".json"); p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8"); n += 1
+                p.write_text(json.dumps(doc["data"] if raw else doc, ensure_ascii=False, indent=1), encoding="utf-8"); n += 1
         out = {"exported": n, "dir": str(d)}
     else:
         sys.exit("不认识的命令：" + cmd + "（用 -h 看用法）")

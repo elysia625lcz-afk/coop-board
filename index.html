@@ -671,7 +671,7 @@ let modelNote = "";
 async function askOpus(prompt, signal) {
   const r = await sample(prompt, { signal, cache: false, model: WANT_MODEL, modelTier: "complex", effort: "high" });
   const tierName = { quick: "快速档", default: "默认档", complex: "最强档" }[r.modelTierApplied] || String(r.modelTierApplied || "未知档");
-  modelNote = r.modelApplied === WANT_MODEL ? "" : `这次没有用上 ${WANT_MODEL}（思考强度 high），改由平台的「${tierName}」模型回答${r.modelApplied ? "（" + r.modelApplied + "）" : ""}。平台没有告诉网页具体原因，可能是：你的账号当前不能选这个模型、模型暂时不可用或过载、或模型编号已停用。`;
+  modelNote = r.modelApplied === WANT_MODEL ? "" : /Codex/.test(r.modelApplied || "") ? "这次由本机 Codex（GPT-6.2-Sol）生成：本机的 Claude 命令行还没登录。" : r.modelApplied === "" ? "" : `这次没有用上 ${WANT_MODEL}（思考强度 high），改由平台的「${tierName}」模型回答${r.modelApplied ? "（" + r.modelApplied + "）" : ""}。平台没有告诉网页具体原因，可能是：你的账号当前不能选这个模型、模型暂时不可用或过载、或模型编号已停用。`;
   const t = String(r.text || ""), a = t.indexOf("{"), b = t.lastIndexOf("}");
   if (a < 0 || b <= a) throw { code: "invalid_json" };
   try { return JSON.parse(t.slice(a, b + 1)); } catch (e) { throw { code: "invalid_json" }; }
