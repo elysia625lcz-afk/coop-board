@@ -162,6 +162,9 @@ details.box[open]>summary::before{transform:rotate(90deg)}
 .pg [data-r].lit{background:var(--lit)}
 .pg [data-r]:hover{background:var(--lit)}
 .pg .diffnew{background:#d9f2df}
+.pg mark.nw{background:#ffe066;color:inherit;border-radius:2px;padding:0 1px}
+.chip.upd{background:#ffe066;color:#5c4400;font-weight:600}
+.notice.upd{background:#fff6cc;color:#5c4400;border-color:#f0d264}
 .fit{font:12px var(--mono);margin-top:8px}
 .chat{padding:12px 14px;display:grid;gap:10px}
 .chat textarea{width:100%;min-height:72px;border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:var(--bg);resize:vertical}
@@ -242,7 +245,7 @@ async function markReqs(ids, notDone) {
   for (const rid of ids) { try { await db.collection("requests").doc(rid).update(nd.has(rid) ? { status: "failed", reply: nd.get(rid) } : { status: "done", reply: "已改进简历（" + day + "）" }); } catch (e) {} }
 }
 try { const s = localStorage.getItem("coopboard.prefs"); if (s) Object.assign(S, JSON.parse(s)); } catch (e) {}
-const savePrefs = () => { try { localStorage.setItem("coopboard.prefs", JSON.stringify({ sort: S.sort, fStatus: S.fStatus, fRegion: S.fRegion, fElig: S.fElig, fSrc: S.fSrc, hideSkipped: S.hideSkipped, hideExpired: S.hideExpired, showTags: S.showTags, boxOpen: S.boxOpen })); } catch (e) {} };
+const savePrefs = () => { try { localStorage.setItem("coopboard.prefs", JSON.stringify({ sort: S.sort, fStatus: S.fStatus, fRegion: S.fRegion, fElig: S.fElig, fSrc: S.fSrc, hideSkipped: S.hideSkipped, hideExpired: S.hideExpired, showTags: S.showTags, boxOpen: S.boxOpen, onlyUpd: S.onlyUpd })); } catch (e) {} };
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -346,6 +349,7 @@ function sortJobs(list) {
     : -new Date(j.posted || 0).getTime();
   return list.sort((a, b) => key(a) - key(b) || (b.match?.total || 0) - (a.match?.total || 0));
 }
+const updOf = j => { const r = S.resumes[j.id]; return r && r.marks && Object.keys(r.marks).length && r.review !== "approved" && j.status !== "applied" && j.status !== "skipped" ? (r.marksCount || Object.keys(r.marks).length) : 0; };
 function renderBoard() {
   const jobs = Object.entries(S.jobs).map(([id, j]) => ({ id, ...j }));
   const counts = {}; jobs.forEach(j => counts[j.status || "new"] = (counts[j.status || "new"] || 0) + 1);
@@ -355,12 +359,14 @@ function renderBoard() {
     (S.fRegion === "all" || j.region === S.fRegion) &&
     (S.fElig === "all" || j.eligibility?.status === S.fElig) &&
     (S.fSrc === "all" || srcOf(j) === S.fSrc) &&
-    !(S.hideSkipped && S.fStatus === "all" && j.status === "skipped"));
+    !(S.hideSkipped && S.fStatus === "all" && j.status === "skipped") &&
+    (!S.onlyUpd || updOf(j)));
   const expN = base.filter(isExpired).length;           // expired jobs this checkbox actually hides
   const expSkipped = S.hideSkipped && S.fStatus === "all" ? jobs.filter(j => isExpired(j) && j.status === "skipped").length : 0;
   let list = sortJobs(base.filter(j => !(S.hideExpired && isExpired(j))));
   const firstExp = S.sort === "deadline" && !S.hideExpired ? list.findIndex(isExpired) : -1;
   const st = S.meta.status || {};
+  const updN = jobs.filter(updOf).length;
   const excl = S.meta.excluded?.items || [];
   const qs = Object.entries(S.questions);
   const openQ = qs.filter(([, q]) => q.status !== "answered").length;
@@ -369,6 +375,7 @@ function renderBoard() {
     ${["new", "reviewing", "approved", "applied", "skipped"].map(k => `<div class="stat"><b>${counts[k] || 0}</b><span>${ST[k]}</span></div>`).join("")}
   </div>
   ${st.note ? `<div class="notice info" style="margin-bottom:14px">${esc(st.note)}</div>` : ""}
+  ${updN || S.onlyUpd ? `<div class="notice upd" style="margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span><b>${updN} 份简历改过、等你看</b>，列表里带黄色“简历已更新”标记；点进去黄色的字就是新内容。</span><label for="onlyUpd" style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="onlyUpd" ${S.onlyUpd ? "checked" : ""}> 只看这些</label></div>` : ""}
   <div class="controls panel">
     <span class="muted" style="font-size:14px">排序</span>
     <div class="seg" role="group" aria-label="排序">
@@ -400,6 +407,7 @@ function renderBoard() {
         </div>
       </div>
       <div class="act">
+        ${updOf(j) ? `<span class="chip upd" title="点“审核简历”，黄色的字是新内容">简历已更新 · ${updOf(j)} 处新内容</span>` : ""}
         <span class="pill ${esc(j.status || "new")}">${ST[j.status || "new"]}</span>
         <a class="btn primary small" href="#job-${esc(j.id)}">审核简历</a>
         <a class="btn small" href="${esc(j.apply || j.url)}" target="_blank" rel="noopener">原帖 / 申请 ↗</a>
@@ -425,6 +433,7 @@ function renderBoard() {
   $("#fSrc").onchange = e => { S.fSrc = e.target.value; savePrefs(); render(); };
   $("#fRegion").onchange = e => { S.fRegion = e.target.value; savePrefs(); render(); };
   $("#fElig").onchange = e => { S.fElig = e.target.value; savePrefs(); render(); };
+  if ($("#onlyUpd")) $("#onlyUpd").onchange = e => { S.onlyUpd = e.target.checked; savePrefs(); render(); };
   $("#hideSk").onchange = e => { S.hideSkipped = e.target.checked; savePrefs(); render(); };
   $("#hideEx").onchange = e => { S.hideExpired = e.target.checked; savePrefs(); render(); };
   $("#app").querySelectorAll("details[data-box]").forEach(d => d.querySelector("summary").addEventListener("click", () => setTimeout(() => { S.boxOpen = { ...S.boxOpen, [d.dataset.box]: d.open }; savePrefs(); }, 0)));
@@ -437,31 +446,33 @@ function renderBoard() {
 }
 
 /* ---------- job view ---------- */
-function resumeHTML(r, diffSet) {
+function resumeHTML(r, diffSet, marks) {
+  // marks[路径] = [[文字, 是否新]...]：新内容黄色高亮（Claude 2026-12-01）
+  const T = (path, raw) => { const m = marks && marks[path]; return m && m.map(x => x[0]).join("") === raw ? m.map(([t, n]) => n ? `<mark class="nw">${esc(t)}</mark>` : esc(t)).join("") : esc(raw); };
   const tag = ids => S.showTags && ids?.length ? ` <span style="font:.78em var(--mono);color:#2557cf">[${ids.join(",")}]</span>` : "";
   const dr = (ids, txt, path) => `data-r="${esc((ids || []).join(" "))}"${diffSet && diffSet.has(path) ? ` class="diffnew"` : ""}`;
   const e = r.education || {};
   return `<div class="pg">
     <div class="nm">${esc(r.header?.name)}</div>
     <div class="ct">${esc(r.header?.line)}</div>
-    ${r.summary ? `<div class="sm" ${dr([], r.summary, "sum")}>${esc(r.summary)}</div>` : ""}
+    ${r.summary ? `<div class="sm" ${dr([], r.summary, "sum")}>${T("sum", r.summary)}</div>` : ""}
     <h5>Education</h5>
     <div class="er"><span><b>${esc(e.school)}</b>, ${esc(e.place)}</span><span>${esc(e.dates)}</span></div>
     <div>${esc(e.program)} &nbsp;|&nbsp; ${esc(e.gpa)}</div>
-    <div ${dr([], e.coursework, "edu")}>Relevant coursework: ${esc(e.coursework)}</div>
+    <div ${dr([], e.coursework, "edu")}>Relevant coursework: ${T("edu", e.coursework || "")}</div>
     ${(r.highlights || []).length ? `<h5>Highlights</h5>
     <ul>${r.highlights.map((h, i) => `<li ${dr(h.r, h.t, "h" + i)}>${esc(h.t)}${tag(h.r)}</li>`).join("")}</ul>` : ""}
     <h5>Technical Skills</h5>
-    ${(r.skills || []).map((s, i) => `<div class="sk" ${dr(s.r, s.v, "s" + i)}><b>${esc(s.k)}:</b> ${esc(s.v)}${tag(s.r)}</div>`).join("")}
+    ${(r.skills || []).map((s, i) => `<div class="sk" ${dr(s.r, s.v, "s" + i)}><b>${esc(s.k)}:</b> ${T("s" + i, s.v)}${tag(s.r)}</div>`).join("")}
     <h5>Projects &amp; Lab Experience</h5>
     ${r.projectsNote ? `<div class="pn" ${dr([], r.projectsNote, "pn")}>${esc(r.projectsNote)}</div>` : ""}
     ${(r.projects || []).map((p, i) => `<div class="pt"><b>${esc(p.title)}</b> <span>| ${esc(p.course)} | ${esc(p.tools)}</span></div>
-      <ul>${(p.bullets || []).map((b, k) => `<li ${dr(b.r, b.t, "p" + i + "." + k)}>${esc(b.t)}${tag(b.r)}</li>`).join("")}</ul>`).join("")}
+      <ul>${(p.bullets || []).map((b, k) => `<li ${dr(b.r, b.t, "p" + i + "." + k)}>${T("p" + i + "." + k, b.t)}${tag(b.r)}</li>`).join("")}</ul>`).join("")}
     <h5>Work Experience</h5>
     ${(r.work || []).map((w, i) => `<div class="er"><span><b>${esc(w.org)}</b> | ${esc(w.role)}, ${esc(w.place)}</span><span>${esc(w.dates)}</span></div>
       <ul>${(w.bullets || []).map((b, k) => `<li ${dr(b.r, b.t, "w" + i + "." + k)}>${esc(b.t)}</li>`).join("")}</ul>`).join("")}
     <h5>Additional</h5>
-    <ul>${(r.additional || []).map((a, i) => `<li ${dr([], a, "a" + i)}>${esc(a)}</li>`).join("")}</ul>
+    <ul>${(r.additional || []).map((a, i) => `<li ${dr([], a, "a" + i)}>${T("a" + i, a)}</li>`).join("")}</ul>
   </div>`;
 }
 function flatten(r) {
@@ -504,7 +515,8 @@ function renderJob(id) {
   const covered = new Set(); if (rd.current) { const all = []; (rd.current.highlights || []).forEach(h => all.push(...(h.r || []))); (rd.current.skills || []).forEach(s => all.push(...(s.r || []))); (rd.current.projects || []).forEach(p => p.bullets.forEach(b => all.push(...(b.r || [])))); all.forEach(x => covered.add(x)); }
   const m = j.match || {};
   const prevV = rd.history && rd.history[0] && rd.history[0].resume;
-  const diffSet = pending?.id === id ? pending.diffSet : (cur && prevV && rd.review !== "approved" ? diffKeys(prevV, cur) : null);
+  const marks = pending?.id !== id && rd.review !== "approved" && rd.marks && Object.keys(rd.marks).length ? rd.marks : null;
+  const diffSet = pending?.id === id ? pending.diffSet : (!marks && cur && prevV && rd.review !== "approved" ? diffKeys(prevV, cur) : null);
   const hist = rd.history || [];
   const reqsFor = id => (S.requests ? Object.entries(S.requests).filter(([, q]) => q.jobId === id) : []);
   const pdfPath = j.pdf ? "文稿 › ChatGPT › coop job › " + j.pdf.split("/").join(" › ") : null;
@@ -570,7 +582,8 @@ function renderJob(id) {
         <span class="sp"></span>
         <label class="muted" style="font-size:13px;display:flex;gap:5px;align-items:center"><input type="checkbox" id="tagT" ${S.showTags ? "checked" : ""}> 显示要求编号</label>
       </div>
-      <div class="sheetwrap"><div class="paper" id="paper">${cur ? resumeHTML(cur, diffSet) : `<div class="empty">这个岗位的简历还没生成。${sample ? "点下面的“按最新标准生成”。" : ""}</div>`}</div>
+      ${marks ? `<div class="notice upd" role="note"><b>黄色 = 要你看的新内容</b>（${esc(rd.marksNote || "")}）。没标黄的是你审过的原句。看完点下面“审核通过”，黄色和列表里的标记就会消失。</div>` : ""}
+      <div class="sheetwrap"><div class="paper" id="paper">${cur ? resumeHTML(cur, diffSet, marks) : `<div class="empty">这个岗位的简历还没生成。${sample ? "点下面的“按最新标准生成”。" : ""}</div>`}</div>
         <div class="fit" id="fit"></div></div>
       ${pending?.id === id ? `<div class="panel chat"><div class="reply">${String(pending.reply || "").split("\n").map(l => l.startsWith("没做到") ? `<div style="color:var(--bad)">${esc(l)}</div>` : `<div>${esc(l)}</div>`).join("")}</div>
         ${pending.changes.length ? `<div class="diff">${pending.changes.map(c => `<div>${c.old ? `<del>${esc(c.old)}</del>` : ""}${c.new ? `<ins>${esc(c.new)}</ins>` : ""}</div>`).join("")}</div>` : `<div class="muted" style="font-size:13px">简历内容没有变化。</div>`}
@@ -640,7 +653,7 @@ function bindJob(id, cur) {
       else {
         const n = (rd.history?.length || 0) + 2;
         const hist = [{ label: rd.version_label || "v1", at: new Date().toISOString(), resume: rd.current }, ...(rd.history || [])].slice(0, 10);
-        await db.collection("resumes").doc(id).update({ current: pending.resume, history: hist, version_label: `v${n} ${day} ${why}`, review: "pending", draft: null });
+        await db.collection("resumes").doc(id).update({ current: pending.resume, history: hist, version_label: `v${n} ${day} ${why}`, review: "pending", draft: null, marks: null, marksCount: null });
       }
       await markReqs(pending.reqIds || [], pending.notDone || []);
       pending = null; toast("已采用，新版本已保存");
